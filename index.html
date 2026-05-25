@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+
+    <title>JOS Portal</title>
+
+</head>
+
+<body>
+
+    <h1>JOS {Joint OTA Services} Portal</h1>
+
+    <h3 id="usernameDisplay"></h3>
+
+    <h2>Online Users</h2>
+
+    <ul id="usersList"></ul>
+
+    <hr>
+
+    <input
+        type="text"
+        id="targetUser"
+        placeholder="Target Username"
+    >
+
+    <button onclick="requestConnection()">
+
+        Request Connection
+
+    </button>
+
+    <h2>Active Connections</h2>
+
+    <ul id="connectionList"></ul>
+
+    <div id="connectionArea"></div>
+
+    <h2>Messages</h2>
+
+    <div id="messages"></div>
+
+    <script>
+
+        // =========================
+        // USERNAME STORAGE
+        // =========================
+
+        let username =
+            sessionStorage.getItem("jos_username");
+
+        if (!username) {
+
+            username = prompt(
+                "Enter your username"
+            );
+
+            // Prevent empty username
+            if (
+                !username ||
+                username.trim() === ""
+            ) {
+
+                username = "UnknownUser";
+            }
+
+            sessionStorage.setItem(
+                "jos_username",
+                username
+            );
+        }
+
+        // =========================
+        // DISPLAY USERNAME
+        // =========================
+
+        document.getElementById(
+            "usernameDisplay"
+        ).innerText =
+            "Logged in as: " + username;
+
+        // =========================
+        // GLOBAL VARIABLES
+        // =========================
+
+        let socket = null;
+
+        let socketConnected = false;
+
+        let activeConnections = [];
+
+        // =========================
+        // CREATE SINGLE WEBSOCKET
+        // =========================
+
+        function connectSocket() {
+
+            // Prevent duplicate sockets
+            if (
+                socket &&
+                (
+                    socket.readyState === WebSocket.OPEN ||
+                    socket.readyState === WebSocket.CONNECTING
+                )
+            ) {
+
+                console.log(
+                    "Socket already active"
+                );
+
+                return;
+            }
+
+            //=============================
+            //
+            //This is the main server link connection with FRONTEND
+            //
+            //=============================
+            socket =
+                new WebSocket(
+                    "wss://jos-server.onrender.com/ws"
+                );
+
+            // =========================
+            // SOCKET OPEN
+            // =========================
+
+            socket.onopen = function () {
+
+                console.log(
+                    "Connected to backend"
+                );
+
+                socketConnected = true;
+
+                socket.send(JSON.stringify({
+
+                    type: "register",
+
+                    username: username
+                }));
+            };
+
+            // =========================
+            // RECEIVE EVENTS
+            // =========================
+
+            socket.onmessage = function (event) {
+
+                const data =
+                    JSON.parse(event.data);
+
+                // =====================
+                // ONLINE USERS
+                // =====================
+
+                if (data.type === "users") {
+
+                    const usersList =
+                        document.getElementById(
+                            "usersList"
+                        );
+
+                    usersList.innerHTML = "";
+
+                    data.users.forEach(user => {
+
+                        usersList.innerHTML +=
+                            `<li>${user}</li>`;
+                    });
+                }
+
+                // =====================
+                // EXISTING CONNECTIONS
+                // =====================
+
+                else if (
+                    data.type ===
+                    "existing_connections"
+                ) {
+
+                    activeConnections =
+                        data.connections;
+
+                    renderConnections();
+                }
+
+                // =====================
+                // NEW CONNECTION
+                // =====================
+
+                else if (
+                    data.type ===
+                    "connection_established"
+                ) {
+
+                    const target =
+                        data.target;
+
+                    if (
+                        !activeConnections.includes(
+                            target
+                        )
+                    ) {
+
+                        activeConnections.push(
+                            target
+                        );
+                    }
+
+                    alert(
+                        "Connection established with " +
+                        target
+                    );
+
+                    renderConnections();
+                }
+
+                // =====================
+                // DISCONNECTED
+                // =====================
+
+                else if (
+                    data.type ===
+                    "disconnected"
+                ) {
+
+                    const target =
+                        data.target;
+
+                    activeConnections =
+                        activeConnections.filter(
+                            user => user !== target
+                        );
+
+                    alert(
+                        "Disconnected from " +
+                        target
+                    );
+
+                    renderConnections();
+                }
+
+                // =====================
+                // MESSAGE HISTORY
+                // =====================
+
+                else if (
+                    data.type ===
+                    "message_history"
+                ) {
+
+                    const messagesDiv =
+                        document.getElementById(
+                            "messages"
+                        );
+
+                    messagesDiv.innerHTML = "";
+
+                    data.messages.forEach(msg => {
+
+                        messagesDiv.innerHTML += `
+
+                            <p>
+
+                                <b>
+                                    ${msg.sender}
+                                </b>
+
+                                → ${msg.receiver}
+
+                                :
+
+                                ${msg.message}
+
+                                <small>
+                                    (${msg.timestamp})
+                                </small>
+
+                            </p>
+
+                        `;
+                    });
+                }
+
+                // =====================
+                // LIVE MESSAGE
+                // =====================
+
+                else if (
+                    data.type === "message"
+                ) {
+
+                    const messagesDiv =
+                        document.getElementById(
+                            "messages"
+                        );
+
+                    messagesDiv.innerHTML +=
+
+                        `<p>
+
+                            <b>
+                                ${data.from}
+                            </b>
+
+                            :
+
+                            ${data.message}
+
+                        </p>`;
+                }
+            };
+
+            // =========================
+            // SOCKET CLOSED
+            // =========================
+
+            socket.onclose = function () {
+
+                console.log(
+                    "Socket disconnected"
+                );
+
+                socketConnected = false;
+            };
+
+            // =========================
+            // SOCKET ERROR
+            // =========================
+
+            socket.onerror = function (error) {
+
+                console.log(
+                    "WebSocket Error:",
+                    error
+                );
+            };
+        }
+
+        // =========================
+        // CONNECT ONLY ONCE
+        // =========================
+
+        connectSocket();
+
+        // =========================
+        // REQUEST CONNECTION
+        // =========================
+
+        function requestConnection() {
+
+            const target =
+                document.getElementById(
+                    "targetUser"
+                ).value;
+
+            if (!target) {
+
+                alert(
+                    "Enter target username"
+                );
+
+                return;
+            }
+
+            socket.send(JSON.stringify({
+
+                type: "connection_request",
+
+                from: username,
+
+                to: target
+            }));
+        }
+
+        // =========================
+        // SEND MESSAGE
+        // =========================
+
+        function sendMessage(targetUser) {
+
+            const messageInput =
+                document.getElementById(
+                    `msg_${targetUser}`
+                );
+
+            const message =
+                messageInput.value;
+
+            if (!message) {
+
+                return;
+            }
+
+            socket.send(JSON.stringify({
+
+                type: "message",
+
+                from: username,
+
+                to: targetUser,
+
+                message: message
+            }));
+
+            // Show own message instantly
+
+            const messagesDiv =
+                document.getElementById(
+                    "messages"
+                );
+
+            messagesDiv.innerHTML +=
+
+                `<p>
+
+                    <b>
+                        You → ${targetUser}
+                    </b>
+
+                    :
+
+                    ${message}
+
+                </p>`;
+
+            messageInput.value = "";
+        }
+
+        // =========================
+        // DISCONNECT
+        // =========================
+
+        function disconnectSession(targetUser) {
+
+            socket.send(JSON.stringify({
+
+                type: "disconnect",
+
+                from: username,
+
+                to: targetUser
+            }));
+        }
+
+        // =========================
+        // RENDER CONNECTIONS
+        // =========================
+
+        function renderConnections() {
+
+            const area =
+                document.getElementById(
+                    "connectionArea"
+                );
+
+            const connectionList =
+                document.getElementById(
+                    "connectionList"
+                );
+
+            area.innerHTML = "";
+
+            connectionList.innerHTML = "";
+
+            activeConnections.forEach(user => {
+
+                // CONNECTION LIST
+
+                connectionList.innerHTML += `
+
+                    <li>
+
+                        ${username} ↔ ${user}
+
+                    </li>
+
+                `;
+
+                // CHAT AREA
+
+                area.innerHTML += `
+
+                    <hr>
+
+                    <h3>
+
+                        Connected with ${user}
+
+                    </h3>
+
+                    <input
+                        type="text"
+                        id="msg_${user}"
+                        placeholder="Message to ${user}"
+                    >
+
+                    <button
+                        onclick="sendMessage('${user}')">
+
+                        Send
+
+                    </button>
+
+                    <button
+                        onclick="disconnectSession('${user}')">
+
+                        Disconnect
+
+                    </button>
+
+                `;
+            });
+        }
+
+    </script>
+
+</body>
+
+</html>
